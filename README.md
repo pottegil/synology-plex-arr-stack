@@ -60,7 +60,7 @@ First-time setup on the NAS (SSH in, then `sudo -i`):
 3. Clone the repo and create the real `.env`:
 
    ```bash
-   cd /volume1/plex/docker && git clone git@github.com:pottegil/synology-plex-arr-stack.git
+   cd /volume1/plex/docker && git clone git@github.com:<your-github-user>/synology-plex-arr-stack.git
    cd synology-plex-arr-stack && cp .env.example .env   # then fill in real PIA credentials
    git config core.fileMode false
    ```
@@ -82,13 +82,14 @@ From your laptop, without SSHing in first, `remote-restart-media-stack.sh` runs 
 script on the NAS over SSH (it prompts for your NAS password for `sudo`):
 
 ```bash
-./remote-restart-media-stack.sh                     # logs in as pottegil
-NAS_USER=someone-else ./remote-restart-media-stack.sh   # different DSM account
+./remote-restart-media-stack.sh                         # uses NAS_HOST / NAS_USER from .env
+NAS_USER=someone-else ./remote-restart-media-stack.sh   # one-off override
 ```
 
-Defaults: `NAS_HOST=10.1.1.165`, `NAS_USER=pottegil`,
-`NAS_REPO=/volume1/plex/docker/synology-plex-arr-stack` — override any of them with
-environment variables. Push your changes to GitHub first; the NAS pulls from there.
+It reads `NAS_HOST`, `NAS_USER` and `NAS_REPO` from a `.env` in your local clone (copy
+`.env.example` and fill in the "Remote restart" section; `NAS_REPO` defaults to
+`/volume1/plex/docker/synology-plex-arr-stack`). Environment variables override `.env`.
+Push your changes to GitHub first; the NAS pulls from there.
 
 Or run the commands by hand on the NAS as root (`sudo -i`) from the repo folder.
 
