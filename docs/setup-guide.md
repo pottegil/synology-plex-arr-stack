@@ -245,8 +245,88 @@ The pipeline can pull a perfect remux, but two more things determine what actual
 
 ---
 
+## 9. MyAnonamouse (MAM): books and audiobooks over torrents
+
+MAM is a private tracker with strict rules and an account you can lose. Read
+[the rules](https://www.myanonamouse.net/rules.php) once. The ones this stack has to respect:
+
+| Rule | What it means here |
+|---|---|
+| Seed every torrent **72 hours within 30 days**, counted after it finishes | Never let Chaptarr or qBittorrent remove or pause MAM torrents early. We seed indefinitely. |
+| **Unsatisfied limit**: 20 for new members (first 2 weeks), then 50/100/150/200 by class | Don't bulk-add authors in the first weeks. 20 downloads that haven't hit 72h yet blocks new downloads. |
+| **No partials**: download the whole torrent | Don't deselect files in qBittorrent. |
+| Global ratio ≥ 1.0 | Seeding forever covers this. New accounts start with upload credit. |
+| **Allowed clients only**; "do not auto update clients" | `docker-compose.yml` pins qBittorrent. Check [allowed clients](https://www.myanonamouse.net/tor/allowed_clients.php) before bumping the tag. |
+| VPN users must tell staff their **VPN provider** | One-time Staff Contact message (step 1 below). |
+| Client not on the IP you browse from → use the **Dynamic Seedbox API** | The `mam-seedbox` container does this. |
+| No automating site functions beyond the API, **including AI assistants and browser agents**; no scripted email/password login | Use Prowlarr (mam_id cookie) and the seedbox API only. Do MAM site tasks yourself in a browser. |
+
+### 9a. One-time steps on the MAM site (do these yourself)
+
+1. **Tell staff about the VPN.** Staff Contact: say your torrent client runs behind
+   Private Internet Access (OpenVPN, port-forwarded), you browse from your home
+   connection, and you use the Dynamic Seedbox API for the client.
+2. **Find the VPN's public IP** (on the NAS):
+   ```bash
+   sudo docker exec gluetun wget -qO- https://ipinfo.io/ip
+   ```
+3. **Session for the seedbox** (MAM → Preferences → Security → create session): IP =
+   the VPN IP from step 2, **Locked session: ASN** (PIA's IP changes on reconnect;
+   ASN-locking lets the session follow it), **Allow session to set dynamic seedbox: Yes**.
+   Copy the `mam_id` right away; it isn't shown again. Put it in the NAS `.env`
+   as `MAM_SEEDBOX_ID=...`.
+4. **Separate session for Prowlarr**: Prowlarr is *not* behind the VPN, so use your
+   **home** IP. Lock it to IP, or to ASN if your ISP changes your IP. Dynamic seedbox: **No**.
+   Copy this `mam_id` for Prowlarr. Use one session per service; never share them.
+
+Then restart the stack (`restart-media-stack.sh`) and check the seedbox container:
+```bash
+sudo docker logs mam-seedbox     # want: ok: {"Success":true,"msg":"Completed"} or "No change"
+```
+A `REJECTED` line means the session doesn't match the VPN's IP/ASN. Make a new one (step 3).
+
+### 9b. qBittorrent (`:8080`)
+
+- **Web UI → Bypass authentication for clients on localhost: on.** Gluetun's
+  port-forwarding command uses this to set the listening port and bind to `tun0`
+  every time PIA hands out a port. Check that **Connection → Listening port** matches
+  `docker exec gluetun cat /gluetun/forwarded_port` and the status bar isn't "firewalled".
+- **BitTorrent → Torrent queueing**: max active uploads and max active torrents
+  **unlimited (-1)**, and tick "Do not count slow torrents". A torrent sitting in
+  `queuedUP` is not seeding, and its 72 hours don't count.
+- **BitTorrent → Seeding limits**: leave ratio/time limits **off**.
+- DHT/PeX/LSD can stay on. qBittorrent turns them off by itself for private torrents.
+
+### 9c. Prowlarr (`:9696`)
+
+Indexers → Add → **MyAnonamouse**: paste the Prowlarr `mam_id` from 9a step 4.
+**Use Freeleech Wedges: Never** (wedges are spent automatically otherwise). Leave
+Seed Ratio/Seed Time empty. MAM only carries book/audio categories, so full sync
+sends it to Chaptarr and not to Radarr/Sonarr.
+
+### 9d. Chaptarr (`:8789`)
+
+- **Settings → Download Clients → + qBittorrent**: host `10.1.1.165` (the NAS IP, as for SABnzbd), port `8080`,
+  your qBittorrent login, audiobook category `audiobooks`, ebook category `ebooks`.
+  **Remove Completed: off** so Chaptarr never deletes a torrent that is seeding.
+- Indexer **MyAnonamouse (Prowlarr)** appears after the Prowlarr sync. Leave its seed
+  ratio/time empty.
+- Chaptarr copies torrent downloads into `/books` and leaves the original seeding in
+  `/downloads/complete/<category>`. "Use hardlinks" is on, but `/downloads` and `/books`
+  are separate container mounts, so Linux refuses the hardlink and Chaptarr falls back to
+  a copy. This is safe, but each book takes twice the space while it seeds. A single
+  `/data` mount for the whole stack would fix that later.
+
+### 9e. Audiobookshelf
+
+Nothing torrent-specific. It only reads `/books`. Don't use its **Embed metadata** or
+**M4B encoder** tools on a book while that book is hardlinked to a seeding torrent,
+because rewriting the file breaks the torrent. With today's copy-based imports this
+is safe.
+
+---
+
 ## Next steps I can help with
 - Troubleshooting Gluetun/PIA connection issues if `docker logs gluetun` shows errors
 - Custom Formats in Radarr/Sonarr for finer quality control
-- A script to auto-refresh the forwarded port in qBittorrent on a schedule (so you don't have to check it manually every couple months)
 - A reverse proxy setup if you ever want remote access to these UIs (not needed for local-only use)

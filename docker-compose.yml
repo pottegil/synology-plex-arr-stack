@@ -10,8 +10,8 @@ services:
       - /dev/net/tun:/dev/net/tun
     ports:
       - 8080:8080   # qBittorrent WebUI (exposed here since qbit shares gluetun's network)
-      - 6881:6881
-      - 6881:6881/udp
+      # No torrent port here: peers reach qBittorrent through PIA's forwarded port on
+      # the VPN side, which gluetun opens in its own firewall.
     volumes:
       - /volume1/plex/docker/media-stack/gluetun:/gluetun
     environment:
@@ -20,13 +20,32 @@ services:
       - OPENVPN_USER=${PIA_USER}
       - OPENVPN_PASSWORD=${PIA_PASS}
       - SERVER_REGIONS=${PIA_REGION}
+      # Refresh gluetun's built-in PIA server list daily. A stale list makes it
+      # keep dialing dead server IPs ("TLS key negotiation failed").
+      - UPDATER_PERIOD=24h
       - VPN_PORT_FORWARDING=on
       - VPN_PORT_FORWARDING_STATUS_FILE=/gluetun/forwarded_port
+      # Push each new forwarded port into qBittorrent (and bind it to the VPN
+      # interface) so it stays connectable when PIA rotates the port. Needs
+      # qBittorrent's "Bypass authentication for clients on localhost" ticked.
+      # From the gluetun wiki; the DOWN command works around a qBittorrent bug
+      # that stops it re-listening after a VPN reconnect.
+      - >-
+        VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c 'wget -O- -nv --retry-connrefused
+        --post-data "json={\"listen_port\":{{PORT}},\"current_network_interface\":\"{{VPN_INTERFACE}}\",\"random_port\":false,\"upnp\":false}"
+        http://127.0.0.1:8080/api/v2/app/setPreferences'
+      - >-
+        VPN_PORT_FORWARDING_DOWN_COMMAND=/bin/sh -c 'wget -O- -nv --retry-connrefused
+        --post-data "json={\"listen_port\":0,\"current_network_interface\":\"lo\"}"
+        http://127.0.0.1:8080/api/v2/app/setPreferences'
       - TZ=America/Los_Angeles
     restart: unless-stopped
 
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
+    # Pinned, not :latest: MyAnonamouse only accepts client versions on its allowed
+    # list (myanonamouse.net/tor/allowed_clients.php), and an auto-updated unlisted
+    # version gets "Unauthorized Client". Check that list before bumping this.
+    image: lscr.io/linuxserver/qbittorrent:5.3.1
     container_name: qbittorrent
     network_mode: "service:gluetun"   # all its traffic routes through the VPN
     depends_on:
@@ -39,6 +58,24 @@ services:
     volumes:
       - /volume1/plex/docker/media-stack/qbittorrent:/config
       - /volume1/plex/downloads:/downloads
+    restart: unless-stopped
+
+  mam-seedbox:
+    # Tells MyAnonamouse the VPN's current IP (Dynamic Seedbox API) once an hour.
+    # Shares gluetun's network so the call leaves from the same IP qBittorrent uses.
+    image: curlimages/curl:latest
+    container_name: mam-seedbox
+    network_mode: "service:gluetun"
+    depends_on:
+      - gluetun
+    user: "0:0"   # to write the cookie jar into the named volume
+    environment:
+      - MAM_ID=${MAM_SEEDBOX_ID:-}
+      - TZ=America/Los_Angeles
+    volumes:
+      - ./scripts/mam-seedbox.sh:/mam-seedbox.sh:ro
+      - mam-seedbox:/data
+    entrypoint: ["/bin/sh", "/mam-seedbox.sh"]
     restart: unless-stopped
 
   sabnzbd:
@@ -136,3 +173,6 @@ services:
     ports:
       - 13378:80   # web UI + iOS app server address: http://<nas-ip>:13378
     restart: unless-stopped
+
+volumes:
+  mam-seedbox:   # mam-seedbox's cookie jar (MAM may rotate the session cookie)

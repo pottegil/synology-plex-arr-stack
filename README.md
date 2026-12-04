@@ -25,6 +25,7 @@ hardware transcoding (Quick Sync) simple. Everything else runs via this compose 
 ├── docker-compose.yml    # the stack definition
 ├── restart-media-stack.sh # NAS: git pull + update images + restart
 ├── remote-restart-media-stack.sh # laptop: runs the above on the NAS over SSH
+├── scripts/mam-seedbox.sh # MyAnonamouse dynamic-seedbox IP updater (mam-seedbox container)
 ├── .env.example           # template for required secrets/config — copy to .env
 ├── .gitignore              # keeps .env and container appdata out of git
 └── docs/
@@ -123,17 +124,22 @@ Check everything came back up:
 docker compose ps
 ```
 
-If gluetun was updated, qBittorrent restarts with it and the forwarded port may change —
-re-check it (see below).
+If gluetun was updated, qBittorrent restarts with it and gluetun re-sends the forwarded
+port (see below).
 
 ## Notes / gotchas
 
 - Gluetun's PIA integration is OpenVPN-native; WireGuard for PIA isn't natively
   supported by Gluetun as of this writing.
 - Port forwarding only works on non-US PIA regions.
-- Forwarded port rotates ~every 60 days — check
-  `docker exec gluetun cat /gluetun/forwarded_port` periodically and update
-  qBittorrent's listening port.
+- Forwarded port rotates ~every 60 days. Gluetun pushes each new port into qBittorrent
+  itself (`VPN_PORT_FORWARDING_UP_COMMAND`), which needs qBittorrent's "Bypass
+  authentication for clients on localhost" ticked. Check with
+  `docker exec gluetun cat /gluetun/forwarded_port` against qBittorrent's listening port.
+- qBittorrent's image is pinned to a version MyAnonamouse allows. Check
+  https://www.myanonamouse.net/tor/allowed_clients.php before changing the tag.
+- MyAnonamouse setup (sessions, rules, `mam-seedbox` container): see
+  docs/setup-guide.md §9.
 - `downloads` and `media` live under the same `plex` shared folder by design, so
   they're always on the same DSM volume — required for Radarr/Sonarr hardlink
   imports to work (avoids slow copy + double disk usage).
