@@ -42,12 +42,15 @@ while true; do
   code=$(printf '%s' "$body" | tail -n1)
   msg=$(printf '%s' "$body" | sed '$d')
 
+  wait="$INTERVAL"
   case "$code" in
     200) log "ok: $msg" ;;
     429) log "too recent, will retry next round: $msg" ;;
     403) log "REJECTED: $msg - create a new ASN-locked dynamic seedbox session in MAM and put its mam_id in MAM_SEEDBOX_ID" ;;
-    *)   log "error (HTTP $code, VPN down?): $msg" ;;
+    *)   # Usually the VPN isn't up yet (e.g. gluetun just restarted): retry soon.
+         log "error (HTTP $code, VPN down?), retrying in 5 minutes: $msg"
+         wait=300 ;;
   esac
 
-  sleep "$INTERVAL"
+  sleep "$wait"
 done
