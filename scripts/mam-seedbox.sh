@@ -19,6 +19,28 @@ URL=https://t.myanonamouse.net/json/dynamicSeedbox.php
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
+# Restarting gluetun leaves this container attached to gluetun's old network,
+# which has nothing but loopback, until this container restarts too.
+has_network() {
+  awk 'NR > 1 && $1 != "lo" { found = 1 } END { exit !found }' /proc/net/route
+}
+
+# Sleep for $1 seconds, checking the network every minute. If it's gone, give
+# gluetun a minute to come back up, then exit so Docker restarts this container
+# on gluetun's new network.
+nap() {
+  left="$1"
+  while [ "$left" -gt 0 ]; do
+    sleep 60
+    left=$((left - 60))
+    if ! has_network; then
+      log "lost gluetun's network (gluetun restarted?), restarting in 60 seconds"
+      sleep 60
+      exit 1
+    fi
+  done
+}
+
 if [ -z "$MAM_ID" ]; then
   log "MAM_SEEDBOX_ID is not set in .env; nothing to do."
   # Sleep instead of exiting so restart: unless-stopped doesn't spin.
@@ -52,5 +74,5 @@ while true; do
          wait=300 ;;
   esac
 
-  sleep "$wait"
+  nap "$wait"
 done

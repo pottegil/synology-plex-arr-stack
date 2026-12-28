@@ -285,6 +285,10 @@ sudo docker logs mam-seedbox     # want: ok: {"Success":true,"msg":"Completed"} 
 ```
 A `REJECTED` line means the session doesn't match the VPN's IP/ASN. Make a new one (step 3).
 
+If you restart `gluetun` by hand, `mam-seedbox` notices within a couple of minutes and
+restarts itself. `qbittorrent` doesn't, so run `sudo docker restart qbittorrent` too.
+If `gluetun` stays stopped for more than a minute, start `mam-seedbox` again yourself.
+
 ### 9b. qBittorrent (`:8080`)
 
 - **Web UI → Bypass authentication for clients on localhost: on.** Gluetun's
