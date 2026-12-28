@@ -73,7 +73,9 @@ First-time setup on the NAS (SSH in, then `sudo -i`):
 ## Updating
 
 The quick way — `restart-media-stack.sh` runs all of the steps below (git pull, image
-pull, recreate, prune, status):
+pull, recreate, prune, status). It then checks that each container is running and each
+web page answers, restarts any that fail once, and lists whatever is still broken
+(including MyAnonamouse rejecting the seedbox session):
 
 ```bash
 sudo /volume1/plex/docker/synology-plex-arr-stack/restart-media-stack.sh
